@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Overdrive Ostrich Stage – Obstáculos + Música</title>
+    <style>
+      :root {
+        --bg: #0b1020;
+        --accent: #7cf;
+        --text: #e9eefb;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: sans-serif;
+      }
+      .wrap {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        height: 100%;
+      }
+      canvas {
+        border: 2px solid var(--accent);
+        background: #0a0f1f;
+        image-rendering: pixelated;
+        width: 90vw;
+        height: 80vh;
+      }
+      #msg {
+        position: absolute;
+        top: 20px;
+        width: 100%;
+        text-align: center;
+        font-size: 20px;
+        font-weight: bold;
+        color: #ff7676;
+      }
+      #startBtn {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        font-size: 18px;
+        padding: 10px 20px;
+        background: #7cf;
+        border: none;
+        border-radius: 6px;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <canvas id="game" width="1280" height="720"></canvas>
+      <div id="msg"></div>
+      <button id="startBtn">▶ Iniciar juego</button>
+    </div>
+    <script>
+      (() => {
+        const canvas = document.getElementById("game");
+        const ctx = canvas.getContext("2d");
+        const msg = document.getElementById("msg");
+        const startBtn = document.getElementById("startBtn");
+
+        // ====== LOAD IMAGES ======
+        const playerImg = new Image();
+        playerImg.src = 'xridechaser.png';
+        const obstacleImg = new Image();
+        obstacleImg.src = 'bslash.png';
+        const backgroundImg = new Image();
+        backgroundImg.src = 'backgrounds.jpg';
+
+        // ====== AUDIO ======
+        const music = new Audio("overdriveostrich.mp3");
+        music.loop = true;
+        music.volume = 0.7;
+
+        const WORLD = { w: canvas.width, h: canvas.height };
+
+        const player = {
+          x: 120,
+          y: WORLD.h / 2,
+          size: 150, 
+          speed: 300, 
+          vx: 0,
+          vy: 0,
+        };
+        const keys = new Set();
+        let obstacles = [];
+        let spawnTimer = 0;
+        let gameOver = false;
+        let running = false;
+
+        function spawnObstacle() {
+          const h = 30 + Math.random() * 80;
+          const y = Math.random() * (WORLD.h - h);
+          obstacles.push({
+            x: WORLD.w + 40,
+            y,
+            w: 20 + Math.random() * 40,
+            h,
+            speed: 250,
+          });
+        }
+
+        window.addEventListener("keydown", (e) => {
+          keys.add(e.key.toLowerCase());
+          if (
+            ["arrowup", "arrowdown", "arrowleft", "arrowright"].includes(
+              e.key.toLowerCase()
+            )
+          )
+            e.preventDefault();
+        });
+        window.addEventListener("keyup", (e) =>
+          keys.delete(e.key.toLowerCase())
+        );
+
+        function update(dt) {
+          if (gameOver || !running) return;
+          let ix = 0,
+            iy = 0;
+          if (keys.has("arrowleft") || keys.has("a")) ix -= 1;
+          if (keys.has("arrowright") || keys.has("d")) ix += 1;
+          if (keys.has("arrowup") || keys.has("w")) iy -= 1;
+          if (keys.has("arrowdown") || keys.has("s")) iy += 1;
+          if (ix !== 0 || iy !== 0) {
+            const len = Math.hypot(ix, iy);
+            ix /= len;
+            iy /= len;
+          }
+          player.x += ix * player.speed * dt;
+          player.y += iy * player.speed * dt;
+          const half = player.size / 2;
+          player.x = Math.max(half, Math.min(WORLD.w - half, player.x));
+          player.y = Math.max(half, Math.min(WORLD.h - half, player.y));
+
+          spawnTimer -= dt;
+          if (spawnTimer <= 0) {
+            spawnTimer = 0.8 + Math.random() * 0.8;
+            spawnObstacle();
+          }
+
+          obstacles.forEach((o) => (o.x -= o.speed * dt));
+          obstacles = obstacles.filter((o) => o.x + o.w > 0);
+
+          // Colisiones
+          for (const o of obstacles) {
+            if (
+              player.x + half > o.x &&
+              player.x - half < o.x + o.w &&
+              player.y + half > o.y &&
+              player.y - half < o.y + o.h
+            ) {
+              gameOver = true;
+              msg.textContent = "💀 GAME OVER";
+              music.pause();
+            }
+          }
+        }
+
+        function draw() {
+          // Draw background
+          ctx.drawImage(backgroundImg, 0, 0, WORLD.w, WORLD.h);
+
+          // Draw player
+          const half = player.size / 2;
+          ctx.drawImage(
+            playerImg,
+            player.x - half,
+            player.y - half,
+            player.size,
+            player.size
+          );
+
+          // Draw obstacles
+          for (const o of obstacles) {
+            ctx.drawImage(obstacleImg, o.x, o.y, o.w, o.h);
+          }
+        }
+
+        let last = performance.now();
+        function loop(t) {
+          const dt = Math.min(0.033, (t - last) / 1000);
+          last = t;
+          update(dt);
+          draw();
+          requestAnimationFrame(loop);
+        }
+
+        startBtn.addEventListener("click", async () => {
+          startBtn.style.display = "none";
+          msg.textContent = "";
+          obstacles = [];
+          gameOver = false;
+          running = true;
+          try {
+            await music.play();
+          } catch (err) {
+            console.warn("El navegador bloqueó el autoplay:", err);
+          }
+        });
+
+        requestAnimationFrame(loop);
+      })();
+    </script>
+  </body>
+</html>

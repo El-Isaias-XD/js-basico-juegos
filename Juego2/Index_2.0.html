@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <title>HOLLOW KNIGHT</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+      :root {
+        --w: 1000px;
+        --h: 600px;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: linear-gradient(to top, #222, #444, #777);
+        font-family: system-ui, sans-serif;
+        overflow: hidden;
+        display: grid;
+        place-content: center;
+        min-height: 100vh;
+      }
+      .wrap {
+        width: var(--w);
+        max-width: 95vw;
+      }
+      #game {
+      background: url("escenario.png") no-repeat center / cover;
+      border: 2px solid #222;
+      width: 100%;
+      height: var(--h);
+      position: relative;
+      overflow: hidden;
+      }
+      .ground {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 30px;
+        height: 4px;
+        background: #222;
+      }
+      .player {
+        position: absolute;
+        width: 45px;
+        height: 45px;
+        background-size: cover;
+        background-repeat: no-repeat;
+        will-change: transform;
+        transition: background-image 0.1s;
+      }
+      .obstacle {
+        position: absolute;
+        will-change: transform;
+        background-size: cover;
+        background-repeat: no-repeat;
+      }
+      #score {
+        position: absolute;
+        top: 10px;
+        left: 15px;
+        color: #111;
+        font-size: 18px;
+        font-weight: bold;
+        text-shadow: 1px 1px 2px rgba(255,255,255,0.5);
+        background: rgba(255, 255, 255, 0.6);
+        padding: 5px 10px;
+        border-radius: 8px;
+      }
+      #gameover {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        font-size: 2em;
+        color: #c0392b;
+        font-weight: bold;
+        display: none;
+        text-shadow: 1px 1px 2px #000;
+        text-align: center;
+      }
+      .hud {
+        margin-top: 10px;
+        color: #eee;
+        font-size: 14px;
+        text-align: center;
+      }
+      .controls {
+        text-align: center;
+        margin-top: 8px;
+      }
+      button {
+        padding: 6px 14px;
+        font-size: 14px;
+        border: none;
+        border-radius: 6px;
+        background-color: #555;
+        color: white;
+        cursor: pointer;
+        transition: background 0.2s;
+      }
+      button:hover {
+        background-color: #333;
+      }
+      @keyframes shake {
+        0% { transform: translate(0, 0); }
+        25% { transform: translate(3px, -3px); }
+        50% { transform: translate(-3px, 3px); }
+        75% { transform: translate(2px, -2px); }
+        100% { transform: translate(0, 0); }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div id="game">
+        <div class="ground"></div>
+        <div class="player" id="player"></div>
+        <div id="score">Puntos: 0</div>
+        <div id="gameover">💥 Valió Cacahuate 💥<br><small>Vamos de nuevo, no te rindas!</small></div>
+      </div>
+
+      <div class="controls">
+        <button id="pauseBtn">⏸️ Awantame un momento</button>
+        <button id="resumeBtn" disabled>▶️ Ahora si we</button>
+        <button id="resetBtn">🔁 Otro peso mi rey 🔥🔥</button>
+      </div>
+
+      <div class="hud">Controles: w a s d para mover, espacio para saltar.</div>
+    </div>
+
+    <!-- MÚSICA Y SONIDO -->
+    <audio id="bgMusic" src="Hollow Knight.mp3" loop></audio>
+    <audio id="hitSound1" src="golpe1.mp3"></audio>
+    <audio id="hitSound2" src="golpe2.mp3"></audio>
+
+    <script>
+    let score = 0;
+    let scoreEl = document.getElementById("score");
+      (() => {
+        const gameEl = document.getElementById("game");
+        const playerEl = document.getElementById("player");
+        const gameOverEl = document.getElementById("gameover");
+        const music = document.getElementById("bgMusic");
+        const hitSound = document.getElementById("hitSound");
+        const pauseBtn = document.getElementById("pauseBtn");
+        const resumeBtn = document.getElementById("resumeBtn");
+        const resetBtn = document.getElementById("resetBtn");
+
+        const groundY = gameEl.clientHeight - 30 - 4;
+
+        let obstacles = [];
+        let running = true;
+        let paused = false;
+        let obstacleTimer = 0;
+
+        const player = { x: 40, y: groundY - 40, w: 40, h: 40, vx: 0, vy: 0 };
+
+        const GRAVITY = 0.6;
+        const MOVE_ACCEL = 0.8;
+        const MAX_SPEED_X = 5;
+        const FRICTION = 0.85;
+        const JUMP_VELOCITY = -12;
+        const MAX_JUMP_HOLD = 8;
+        const JUMP_HOLD_FORCE = -0.45;
+
+        const keys = { left: false, right: false, jump: false };
+        let jumpHoldTime = 0;
+
+        // Sprites del jugador
+        const images = {
+          idle: "caballerito.png",
+          right: "caballeritoavanza.png",
+          left: "caballeritoretrocede.png",
+          jump: "caballeritosalta.png",
+        };
+        playerEl.style.backgroundImage = `url(${images.idle})`;
+
+        // 🔊 Música: comienza al presionar cualquier tecla
+        window.addEventListener("keydown", () => {
+          if (music.paused) {
+            music.volume = 0.5;
+            music.play();
+          }
+        });
+
+        // Controles
+        window.addEventListener("keydown", (e) => {
+            const k = e.code;
+            if (k === "Space") e.preventDefault();
+
+            if (k === "ArrowLeft" || k === "KeyA") keys.left = true;
+            if (k === "ArrowRight" || k === "KeyD") keys.right = true;
+
+            if (k === "Space" || k === "ArrowUp" || k === "KeyW") {
+            if (isOnGround() && !keys.jump) {
+                keys.jump = true;
+                player.vy = JUMP_VELOCITY;
+                jumpHoldTime = 0;
+            }
+        }});
+        window.addEventListener("keyup", (e) => {
+        const k = e.code;
+        if (k === "ArrowLeft" || k === "KeyA") keys.left = false;
+        if (k === "ArrowRight" || k === "KeyD") keys.right = false;
+        if (k === "Space" || k === "ArrowUp" || k === "KeyW") keys.jump = false;
+    });
+
+        // Botones de control
+        pauseBtn.onclick = () => {
+          paused = true;
+          running = false;
+          music.pause();
+          pauseBtn.disabled = true;
+          resumeBtn.disabled = false;
+        };
+
+        resumeBtn.onclick = () => {
+          paused = false;
+          running = true;
+          music.play();
+          pauseBtn.disabled = false;
+          resumeBtn.disabled = true;
+          loop();
+        };
+
+        resetBtn.onclick = () => {
+          location.reload(); // reinicia todo el juego
+        };
+
+        function isOnGround() {
+          return player.y + player.h >= groundY;
+        }
+
+        function rectsCollide(a, b) {
+          return (
+            a.x < b.x + b.w &&
+            a.x + a.w > b.x &&
+            a.y < b.y + b.h &&
+            a.y + a.h > b.y
+          );
+        }
+
+        // Objetos que pasan de derecha a izquierda
+        function spawnObstacle() {
+          const obs = document.createElement("div");
+          obs.classList.add("obstacle");
+
+          const size = 40 + Math.random() * 60;
+          obs.style.width = size + "px";
+          obs.style.height = size + "px";
+          obs.style.backgroundImage = 'url("obstaculo.png")';
+
+          const y = groundY - size;
+          const x = gameEl.clientWidth + 50;
+          gameEl.appendChild(obs);
+          obstacles.push({
+            el: obs,
+            x,
+            y,
+            w: size,
+            h: size,
+            vx: -3 - Math.random() * 3,
+          });
+        }
+
+        function updateObstacles() {
+          obstacleTimer--;
+          if (obstacleTimer <= 0) {
+            spawnObstacle();
+            obstacleTimer = 90 + Math.random() * 60;
+          }
+
+          for (let i = obstacles.length - 1; i >= 0; i--) {
+            const o = obstacles[i];
+            o.x += o.vx;
+            o.el.style.transform = `translate(${o.x}px, ${o.y}px)`;
+
+            if (o.x + o.w < 0) {
+              o.el.remove();
+              obstacles.splice(i, 1);
+              continue;
+            }
+
+            if (rectsCollide(player, o)) {
+              gameOver();
+            }
+          }
+          
+        }
+
+        function gameOver() {
+              if (!running) return;
+                running = false;
+                
+                // Pausar música principal
+                music.pause();
+               
+                // Reproducir primer sonido (impacto)
+                const s1 = document.getElementById("hitSound1");
+                const s2 = document.getElementById("hitSound2");
+                
+                s1.currentTime = 0;
+                s2.currentTime = 0;
+                
+                s1.play();
+                
+                // Cuando el primer sonido termina, reproduce el segundo
+                s1.addEventListener(
+                    "ended",
+                    () => {
+                        s2.play();
+                    },
+                    { once: true } // para que se ejecute solo una vez
+                    );
+
+                    // Mostrar mensaje y animación
+                    gameOverEl.style.display = "block";
+                    gameEl.style.animation = "shake 0.3s";
+                    setTimeout(() => (gameEl.style.animation = ""), 400);
+        }
+
+        function updatePlayer() {
+          if (keys.left) player.vx -= MOVE_ACCEL;
+          if (keys.right) player.vx += MOVE_ACCEL;
+          player.vx = Math.max(Math.min(player.vx, MAX_SPEED_X), -MAX_SPEED_X);
+
+          if (!keys.left && !keys.right) {
+            player.vx *= FRICTION;
+            if (Math.abs(player.vx) < 0.01) player.vx = 0;
+          }
+
+          player.vy += GRAVITY;
+          if (keys.jump && jumpHoldTime < MAX_JUMP_HOLD && player.vy < 0) {
+              player.vy += JUMP_HOLD_FORCE; // mantiene impulso hacia arriba
+              jumpHoldTime++;
+            }
+          player.x += player.vx;
+          player.y += player.vy;
+
+          if (player.y + player.h >= groundY) {
+            player.y = groundY - player.h;
+            player.vy = 0;
+          }
+
+          if (player.x < 0) player.x = 0;
+          if (player.x + player.w > gameEl.clientWidth)
+            player.x = gameEl.clientWidth - player.w;
+
+          // Cambiar imagen del personaje según acción
+          if (!isOnGround()) {
+            playerEl.style.backgroundImage = `url(${images.jump})`;
+          } else if (keys.left && !keys.right) {
+            playerEl.style.backgroundImage = `url(${images.left})`;
+          } else if (keys.right && !keys.left) {
+            playerEl.style.backgroundImage = `url(${images.right})`;
+          } else {
+            playerEl.style.backgroundImage = `url(${images.idle})`;
+          }
+
+          playerEl.style.left = player.x + "px";
+          playerEl.style.top = player.y + "px";
+        }
+
+        function loop() {
+          if (!running) return;
+          updatePlayer();
+          updateObstacles();
+          score += 0.01;
+          scoreEl.textContent = "Puntos: " + Math.floor(score);
+          requestAnimationFrame(loop);
+        }
+        loop();
+      })();
+    </script>
+  </body>
+</html>
